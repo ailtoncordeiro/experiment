@@ -1,0 +1,354 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 
+  Wazuh Rules for Lateral Movement Detection
+  Baseado em sysmon-modular
+  
+  Estes rules devem ser colocados em:
+  /var/ossec/etc/rules/lateral_movement.xml (no Wazuh Manager)
+  
+  Depois executar: /var/ossec/bin/wazuh-control restart
+-->
+
+<group name="lateral_movement,sysmon,mitre_attack">
+
+  <!-- ==================== POWERSHELL REMOTING DETECTION ==================== -->
+  
+  <!-- Rule 101001: PowerShell Remote Command Execution -->
+  <rule id="101001" level="6">
+    <if_group>sysmon_powershell</if_group>
+    <field name="command_line" type="pcre2">.*(-Session|-ComputerName|-Credential|Invoke-Command|New-PSSession|Enter-PSSession).*</field>
+    <description>PowerShell executado com flags de remoting - possível execução remota</description>
+    <mitre>
+      <id>T1059.001</id>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101002: PowerShell Encoded Command (Obfuscation) -->
+  <rule id="101002" level="7">
+    <if_group>sysmon_powershell</if_group>
+    <field name="command_line" type="pcre2">.*(-EncodedCommand|-enc).*</field>
+    <description>PowerShell com comando codificado - possível ofuscação maliciosa</description>
+    <mitre>
+      <id>T1027</id>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101003: PowerShell FromBase64String (Code Injection) -->
+  <rule id="101003" level="6">
+    <if_group>sysmon_powershell</if_group>
+    <field name="command_line" type="pcre2">.*FromBase64String.*</field>
+    <description>PowerShell decodificando comando Base64 - possível fileless execution</description>
+    <mitre>
+      <id>T1027</id>
+      <id>T1059.001</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== WINRM HOST DETECTION ==================== -->
+
+  <!-- Rule 101010: WinRM Host Process Detected -->
+  <rule id="101010" level="5">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="image" type="pcre2">wsmprovhost\.exe|winrshost\.exe</field>
+    <description>WinRM host process detectado - possível PowerShell Remoting</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101011: Child Process from WinRM (Critical) -->
+  <rule id="101011" level="7">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="parent_image" type="pcre2">wsmprovhost\.exe|winrshost\.exe</field>
+    <field name="image" type="pcre2">powershell\.exe|cmd\.exe|cscript\.exe|wscript\.exe</field>
+    <description>Processo filho suspeito spawned por WinRM - possível execução remota</description>
+    <mitre>
+      <id>T1021.006</id>
+      <id>T1059</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101012: CMD from WinRM -->
+  <rule id="101012" level="8">
+    <if_sid>101011</if_sid>
+    <field name="image">cmd.exe</field>
+    <description>CMD.EXE executado via WinRM - possível shell remoto em ataque ativo</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== NETWORK CONNECTIONS - LATERAL MOVEMENT ==================== -->
+
+  <!-- Rule 101020: PowerShell Connecting to WinRM Port -->
+  <rule id="101020" level="7">
+    <if_group>sysmon_winrm_connection</if_group>
+    <field name="image">powershell.exe</field>
+    <description>PowerShell conectado a porta WinRM remota (5985/5986) - possível lateral movement</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101021: CMD Connecting to WinRM Port -->
+  <rule id="101021" level="6">
+    <if_group>sysmon_winrm_connection</if_group>
+    <field name="image">cmd.exe</field>
+    <description>CMD.EXE conectado a porta WinRM remota - possível lateral movement</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101022: RDP Connection Attempt -->
+  <rule id="101022" level="5">
+    <if_group>sysmon_rdp</if_group>
+    <description>Conexão RDP detectada na porta 3389 - possível lateral movement</description>
+    <mitre>
+      <id>T1021.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101023: SMB/Admin Share Connection -->
+  <rule id="101023" level="5">
+    <if_group>sysmon_smb</if_group>
+    <field name="image" type="pcre2">net\.exe|net1\.exe|cmd\.exe</field>
+    <description>Conexão a port 445/135 (SMB/Admin Shares) - possível lateral movement via shares</description>
+    <mitre>
+      <id>T1021.002</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101024: Multiple Destination Ports Connection (Port Scanning) -->
+  <rule id="101024" level="6">
+    <if_group>sysmon_network_connection</if_group>
+    <field name="destination_port" type="pcre2">5985|5986|3389|445|22|23</field>
+    <frequency>5</frequency>
+    <timeframe>60</timeframe>
+    <description>Múltiplas conexões a portas de lateral movement detectadas - possível port scanning ou campanha</description>
+    <mitre>
+      <id>T1021</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== PROCESS INJECTION ==================== -->
+
+  <!-- Rule 101030: CreateRemoteThread (Process Injection) -->
+  <rule id="101030" level="8">
+    <if_group>sysmon_create_remote_thread</if_group>
+    <field name="source_image" type="pcre2">powershell\.exe|cmd\.exe|rundll32\.exe|mshta\.exe</field>
+    <description>CreateRemoteThread detectado - possível process injection para execução remota</description>
+    <mitre>
+      <id>T1055</id>
+      <id>T1021</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101031: Thread Injection into Critical Process -->
+  <rule id="101031" level="9">
+    <if_group>sysmon_create_remote_thread</if_group>
+    <field name="target_image" type="pcre2">svchost\.exe|lsass\.exe|winlogon\.exe|explorer\.exe</field>
+    <description>CRÍTICO: CreateRemoteThread em processo crítico - possível persistência ou privilégio escalation</description>
+    <mitre>
+      <id>T1055</id>
+      <id>T1547</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== CREDENTIAL ACCESS ==================== -->
+
+  <!-- Rule 101040: LSASS Access (Credential Dumping Attempt) -->
+  <rule id="101040" level="8">
+    <if_group>sysmon_lsass_access</if_group>
+    <field name="source_image" type="pcre2">powershell\.exe|cmd\.exe|rundll32\.exe</field>
+    <field name="granted_access" type="pcre2">0x1010|0x1f3f|0x143a|0x1fffff</field>
+    <description>Acesso a LSASS detectado com privilégios suspeitos - possível credential dumping</description>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101041: Suspicious Process Accessing LSASS -->
+  <rule id="101041" level="7">
+    <if_group>sysmon_lsass_access</if_group>
+    <field name="granted_access" type="pcre2">0x1010|0x1f3f</field>
+    <description>Processo suspeito acessando LSASS - possível credential extraction</description>
+    <mitre>
+      <id>T1003</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101042: Procdump on LSASS -->
+  <rule id="101042" level="9">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="command_line" type="pcre2">procdump.*lsass|lsass.*procdump</field>
+    <description>CRÍTICO: Procdump executado em LSASS - credential dumping em progresso</description>
+    <mitre>
+      <id>T1003.001</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== NAMED PIPES ==================== -->
+
+  <!-- Rule 101050: PowerShell Remoting Pipe Created -->
+  <rule id="101050" level="6">
+    <if_group>sysmon_pipe_powershell_remoting</if_group>
+    <description>Named pipe para PowerShell Remoting criada - possível WinRM session</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101051: Suspicious Pipe Created -->
+  <rule id="101051" level="7">
+    <if_group>sysmon_pipe_created</if_group>
+    <field name="pipe_name" type="pcre2">cmd|powershell|shell|exec|remote</field>
+    <field name="image" type="pcre2">wsmprovhost\.exe|cmd\.exe|powershell\.exe</field>
+    <description>Named pipe suspeita criada - possível comunicação de ataque</description>
+    <mitre>
+      <id>T1021.006</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== WMI EXECUTION ==================== -->
+
+  <!-- Rule 101060: WMI Remote Object Creation -->
+  <rule id="101060" level="7">
+    <if_group>sysmon_wmi_remote</if_group>
+    <description>Criação remota de objeto WMI detectada - possível execução remota via WMI</description>
+    <mitre>
+      <id>T1047</id>
+      <id>T1021</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101061: WMIC Remote Execution -->
+  <rule id="101061" level="6">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="image">wmic.exe</field>
+    <field name="command_line" type="pcre2">process|node|create|call</field>
+    <description>WMIC executado com possível execução remota - possível lateral movement via WMI</description>
+    <mitre>
+      <id>T1047</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== PERSISTENCE ==================== -->
+
+  <!-- Rule 101070: Registry Run Key Modified -->
+  <rule id="101070" level="6">
+    <if_group>sysmon_registry_persistence</if_group>
+    <field name="image" type="pcre2">powershell\.exe|cmd\.exe|wsmprovhost\.exe</field>
+    <description>Chave de registry de persistence modificada (Run/RunOnce) - possível persistência</description>
+    <mitre>
+      <id>T1547.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101071: Service Created via Remote Execution -->
+  <rule id="101071" level="7">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="command_line" type="pcre2">sc\.exe.*create|sc\.exe.*start</field>
+    <field name="parent_image">wsmprovhost.exe</field>
+    <description>Serviço Windows criado via execução remota - possível persistência</description>
+    <mitre>
+      <id>T1543.003</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== EVIDENCE REMOVAL ==================== -->
+
+  <!-- Rule 101080: Windows Event Log Deletion -->
+  <rule id="101080" level="8">
+    <if_group>sysmon_file_delete</if_group>
+    <field name="target_filename" type="pcre2">\.evtx|security\.evtx|system\.evtx</field>
+    <description>Arquivo de log Windows deletado - possível cobertura de trilha</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101081: Wevtutil Clear Logs -->
+  <rule id="101081" level="8">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="image">wevtutil.exe</field>
+    <field name="command_line" type="pcre2">cl|clear-log|delete</field>
+    <description>Tentativa de limpar Windows Event Logs - possível cobertura de trilha</description>
+    <mitre>
+      <id>T1070.001</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== COMBINED DETECTION RULES ==================== -->
+
+  <!-- Rule 101090: Full Lateral Movement Chain (Critical) -->
+  <rule id="101090" level="9">
+    <if_sid>101001,101011,101020,101030,101040</if_sid>
+    <frequency>2</frequency>
+    <timeframe>300</timeframe>
+    <description>ALERTA CRÍTICO: Múltiplos indicadores de campanha de lateral movement detectados em cadeia</description>
+    <mitre>
+      <id>T1021</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101091: Lateral Movement + Credential Dumping (APT Pattern) -->
+  <rule id="101091" level="10">
+    <if_sid>101020,101040</if_sid>
+    <frequency>2</frequency>
+    <timeframe>600</timeframe>
+    <description>ALERTA CRÍTICO: Lateral movement + credential dumping detectado - padrão de ataque APT</description>
+    <mitre>
+      <id>T1021</id>
+      <id>T1003</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101092: Persistence After Lateral Movement -->
+  <rule id="101092" level="9">
+    <if_sid>101011,101070,101071</if_sid>
+    <frequency>2</frequency>
+    <timeframe>600</timeframe>
+    <description>ALERTA CRÍTICO: Lateral movement seguido de persistência - possível compromisso estabelecido</description>
+    <mitre>
+      <id>T1021</id>
+      <id>T1547</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== RECONNAISSANCE (Pre-Lateral Movement) ==================== -->
+
+  <!-- Rule 101100: Network Discovery -->
+  <rule id="101100" level="4">
+    <if_group>sysmon_process_creation</if_group>
+    <field name="command_line" type="pcre2">net view|net group|net localgroup|ipconfig|whoami|systeminfo</field>
+    <description>Comando de discovery executado - possível reconhecimento antes de lateral movement</description>
+    <mitre>
+      <id>T1087</id>
+      <id>T1033</id>
+    </mitre>
+  </rule>
+
+  <!-- Rule 101101: Multiple Discovery Commands (Reconnaissance) -->
+  <rule id="101101" level="6">
+    <if_sid>101100</if_sid>
+    <frequency>5</frequency>
+    <timeframe>300</timeframe>
+    <description>Múltiplos comandos de discovery executados - possível reconnaissance para lateral movement</description>
+    <mitre>
+      <id>T1087</id>
+    </mitre>
+  </rule>
+
+  <!-- ==================== FALSE POSITIVE REDUCTION ==================== -->
+
+  <!-- Exclude legitimate Windows operations -->
+  <rule id="101500" level="0">
+    <if_sid>101001</if_sid>
+    <field name="user">NT AUTHORITY\SYSTEM</field>
+    <description>PowerShell executado por SYSTEM - possível tarefa legítima</description>
+  </rule>
+
+</group>

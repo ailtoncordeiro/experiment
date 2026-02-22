@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 
+  Sysmon Event Decoders for Wazuh
+  Focado em detecção de movimentação lateral
+  
+  Estes decoders devem ser colocados em:
+  /var/ossec/etc/decoders/sysmon_decoders.xml (no Wazuh Manager)
+-->
+
+<decoder name="sysmon">
+  <plugin_decoder>JSON</plugin_decoder>
+</decoder>
+
+<!-- ==================== EVENT 1: PROCESS CREATION ==================== -->
+<decoder name="sysmon_process_creation">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*1</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="command_line">"CommandLine":"([^"]+)"</regex>
+  <regex name="parent_image">"ParentImage":"([^"]+)"</regex>
+  <regex name="user">"User":"([^"]+)"</regex>
+</decoder>
+
+<!-- PowerShell specific -->
+<decoder name="sysmon_powershell">
+  <parent>sysmon_process_creation</parent>
+  <regex>powershell</regex>
+</decoder>
+
+<!-- WinRM specific -->
+<decoder name="sysmon_winrm">
+  <parent>sysmon_process_creation</parent>
+  <regex>wsmprovhost|winrshost</regex>
+</decoder>
+
+<!-- ==================== EVENT 3: NETWORK CONNECTION ==================== -->
+<decoder name="sysmon_network_connection">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*3</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="destination_ip">"DestinationIp":"([^"]+)"</regex>
+  <regex name="destination_port">"DestinationPort":"([^"]+)"</regex>
+  <regex name="protocol">"Protocol":"([^"]+)"</regex>
+  <regex name="source_port">"SourcePort":"([^"]+)"</regex>
+</decoder>
+
+<!-- Remote Desktop Protocol -->
+<decoder name="sysmon_rdp">
+  <parent>sysmon_network_connection</parent>
+  <regex>"DestinationPort":"3389"</regex>
+</decoder>
+
+<!-- WinRM Remote Connection -->
+<decoder name="sysmon_winrm_connection">
+  <parent>sysmon_network_connection</parent>
+  <regex>"DestinationPort":"5985|5986"</regex>
+</decoder>
+
+<!-- SMB/Admin Shares -->
+<decoder name="sysmon_smb">
+  <parent>sysmon_network_connection</parent>
+  <regex>"DestinationPort":"445|135"</regex>
+</decoder>
+
+<!-- ==================== EVENT 8: CREATE REMOTE THREAD ==================== -->
+<decoder name="sysmon_create_remote_thread">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*8</regex>
+  <regex name="source_image">"SourceImage":"([^"]+)"</regex>
+  <regex name="target_image">"TargetImage":"([^"]+)"</regex>
+  <regex name="source_pid">"SourceProcessId":"([^"]+)"</regex>
+  <regex name="target_pid">"TargetProcessId":"([^"]+)"</regex>
+</decoder>
+
+<!-- ==================== EVENT 10: PROCESS ACCESS ==================== -->
+<decoder name="sysmon_process_access">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*10</regex>
+  <regex name="source_image">"Image":"([^"]+)"</regex>
+  <regex name="target_image">"TargetImage":"([^"]+)"</regex>
+  <regex name="granted_access">"GrantedAccess":"([^"]+)"</regex>
+</decoder>
+
+<!-- LSASS Access (Credential Dumping) -->
+<decoder name="sysmon_lsass_access">
+  <parent>sysmon_process_access</parent>
+  <regex>lsass</regex>
+</decoder>
+
+<!-- ==================== EVENT 11: FILE CREATE ==================== -->
+<decoder name="sysmon_file_create">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*11</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="target_filename">"TargetFilename":"([^"]+)"</regex>
+</decoder>
+
+<!-- ==================== EVENT 13: REGISTRY SET ==================== -->
+<decoder name="sysmon_registry_set">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*13</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="target_object">"TargetObject":"([^"]+)"</regex>
+  <regex name="details">"Details":"([^"]+)"</regex>
+</decoder>
+
+<!-- Persistence via Registry Run -->
+<decoder name="sysmon_registry_persistence">
+  <parent>sysmon_registry_set</parent>
+  <regex>\\Run\\|\\RunOnce\\|\\Services\\</regex>
+</decoder>
+
+<!-- ==================== EVENT 17: PIPE CREATED ==================== -->
+<decoder name="sysmon_pipe_created">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*17</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="pipe_name">"PipeName":"([^"]+)"</regex>
+</decoder>
+
+<!-- PowerShell Remoting Named Pipe -->
+<decoder name="sysmon_pipe_powershell_remoting">
+  <parent>sysmon_pipe_created</parent>
+  <regex>PSHost|PSNamedPipe</regex>
+</decoder>
+
+<!-- ==================== EVENT 18: PIPE CONNECTED ==================== -->
+<decoder name="sysmon_pipe_connected">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*18</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="pipe_name">"PipeName":"([^"]+)"</regex>
+</decoder>
+
+<!-- ==================== EVENT 21: WMI EVENT ==================== -->
+<decoder name="sysmon_wmi_event">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*21</regex>
+  <regex name="event_type">"EventType":"([^"]+)"</regex>
+  <regex name="destination">"Destination":"([^"]+)"</regex>
+</decoder>
+
+<!-- WMI Remote Object Creation -->
+<decoder name="sysmon_wmi_remote">
+  <parent>sysmon_wmi_event</parent>
+  <regex>CreateRemoteObject</regex>
+</decoder>
+
+<!-- ==================== EVENT 23: FILE DELETE ==================== -->
+<decoder name="sysmon_file_delete">
+  <parent>sysmon</parent>
+  <regex name="event_id">EventID.*23</regex>
+  <regex name="image">"Image":"([^"]+)"</regex>
+  <regex name="target_filename">"TargetFilename":"([^"]+)"</regex>
+</decoder>
+
+<!-- Evidence removal -->
+<decoder name="sysmon_evidence_removal">
+  <parent>sysmon_file_delete</parent>
+  <regex>\.evtx|\.log|System32</regex>
+</decoder>
+
+<!-- ==================== WINDOWS SECURITY LOG DECODERS ==================== -->
+<decoder name="windows_security">
+  <plugin_decoder>JSON</plugin_decoder>
+</decoder>
+
+<decoder name="windows_logon">
+  <parent>windows_security</parent>
+  <regex name="event_id">EventID.*4624</regex>
+  <regex name="account_name">"TargetUserName":"([^"]+)"</regex>
+  <regex name="logon_type">"LogonType":"([^"]+)"</regex>
+  <regex name="source_ip">"IpAddress":"([^"]+)"</regex>
+</decoder>
+
+<decoder name="windows_logon_failure">
+  <parent>windows_security</parent>
+  <regex name="event_id">EventID.*4625</regex>
+  <regex name="account_name">"TargetUserName":"([^"]+)"</regex>
+  <regex name="failure_reason">"FailureReason":"([^"]+)"</regex>
+  <regex name="source_ip">"IpAddress":"([^"]+)"</regex>
+</decoder>
+
+<decoder name="windows_process_created">
+  <parent>windows_security</parent>
+  <regex name="event_id">EventID.*4688</regex>
+  <regex name="process_name">"ProcessName":"([^"]+)"</regex>
+  <regex name="command_line">"CommandLine":"([^"]+)"</regex>
+  <regex name="creator_name">"Creator_User_Name":"([^"]+)"</regex>
+</decoder>
+
+<!-- ==================== POWERSHELL DECODERS ==================== -->
+<decoder name="powershell_execution">
+  <plugin_decoder>JSON</plugin_decoder>
+</decoder>
+
+<decoder name="powershell_script_block">
+  <parent>powershell_execution</parent>
+  <regex name="script_block">"ScriptBlockText":"([^"]+)"</regex>
+</decoder>
+
+<decoder name="powershell_command">
+  <parent>powershell_execution</parent>
+  <regex name="command_name">"CommandName":"([^"]+)"</regex>
+</decoder>
+
+<!-- ==================== WINRM DECODERS ==================== -->
+<decoder name="winrm_operation">
+  <plugin_decoder>JSON</plugin_decoder>
+</decoder>
+
+<decoder name="winrm_connection">
+  <parent>winrm_operation</parent>
+  <regex name="client_ip">"ClientIP":"([^"]+)"</regex>
+  <regex name="action">"Action":"([^"]+)"</regex>
+</decoder>
+
+</decoder>
